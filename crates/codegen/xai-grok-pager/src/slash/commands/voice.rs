@@ -41,3 +41,21 @@ impl SlashCommand for VoiceCommand {
         CommandResult::Action(Action::VoiceToggle)
     }
 }
+
+pub struct LiveCommand;
+
+impl SlashCommand for LiveCommand {
+    slash_meta! {
+        name: "live",
+        usage: "/live",
+        session_scoped: true,
+    }
+
+    fn description(&self) -> &str {
+        "Toggle live conversation with Grok (pause or press F8 to send)"
+    }
+
+    fn run(&self, _ctx: &mut CommandExecCtx, _args: &str) -> CommandResult {
+        CommandResult::Action(Action::LiveVoice)
+    }
+}

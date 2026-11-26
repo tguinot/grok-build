@@ -107,8 +107,8 @@ struct ClusterClient {
     app: AppView,
     rx: AcpClientRx,
     tasks: JoinSet<TaskResult>,
-    progress_tx: tokio::sync::mpsc::UnboundedSender<effects::RestoreProgressMsg>,
-    _progress_rx: tokio::sync::mpsc::UnboundedReceiver<effects::RestoreProgressMsg>,
+    progress_tx: tokio::sync::mpsc::UnboundedSender<effects::ProgressMsg>,
+    _progress_rx: tokio::sync::mpsc::UnboundedReceiver<effects::ProgressMsg>,
     bridge_cancel: CancellationToken,
     /// Present when the client was built with a reconnector: observes generation bumps after a leader kill/respawn.
     status_rx: Option<tokio::sync::watch::Receiver<ConnectionStatus>>,

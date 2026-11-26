@@ -180,6 +180,8 @@ use session_mode::*;
 mod child_tool_projection;
 #[path = "acp_session_impl/length_salvage.rs"]
 mod length_salvage;
+#[path = "acp_session_impl/live_voice.rs"]
+mod live_voice;
 #[path = "acp_session_impl/sampler_turn.rs"]
 mod sampler_turn;
 use sampler_turn::*;

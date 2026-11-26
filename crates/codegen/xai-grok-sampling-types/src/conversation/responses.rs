@@ -310,19 +310,7 @@ fn content_parts_to_easy_input_content(parts: &[ContentPart]) -> rs::EasyInputCo
 /// A function tool whose name collides with a backend-hosted tool is dropped: sending both is rejected as a duplicate, so the hosted tool wins.
 /// Both ride the raw-JSON [`extra_tool_entries`] channel instead.
 fn build_responses_tools(req: &ConversationRequest) -> Vec<rs::Tool> {
-    let tools: Vec<rs::Tool> = req
-        .tools
-        .iter()
-        .filter(|t| {
-            let collides = req.hosted_tools.iter().any(|h| h.wire_name() == t.name);
-            if collides {
-                tracing::warn!(
-                    tool = %t.name,
-                    "dropping function tool that collides with a backend-hosted tool"
-                );
-            }
-            !collides
-        })
+    req.client_function_tools()
         .map(|t| {
             rs::Tool::Function(rs::FunctionTool {
                 name: t.name.clone(),
@@ -331,9 +319,7 @@ fn build_responses_tools(req: &ConversationRequest) -> Vec<rs::Tool> {
                 strict: None,
             })
         })
-        .collect();
-
-    tools
+        .collect()
 }
 
 /// Every hosted tool as a raw JSON entry, which the sampler client splices into the serialized `tools` array.

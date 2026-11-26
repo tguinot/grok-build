@@ -243,10 +243,11 @@ struct TurnSpanTotals {
     cache_read_tokens: i64,
     has_tool_call: bool,
 }
-/// Sums of every completed round's [`TurnSpanTotals`], stamped on the turn's one turn-end
+/// Turn-scoped sampling transport and sums of every completed round's [`TurnSpanTotals`], stamped on the turn's one turn-end
 /// snapshot (`take_completed_turn_snapshot`).
 #[derive(Default)]
 pub(super) struct TurnSampling {
+    voice: Option<(crate::extensions::live_voice::VoiceTurn, usize)>,
     pub(super) input_tokens: u64,
     pub(super) output_tokens: u64,
     pub(super) cache_read_tokens: u64,
@@ -538,6 +539,11 @@ impl SessionActor {
             })),
         );
         let policy = input_origin.policy();
+        let voice = if policy.authority.is_human_intent() {
+            crate::extensions::live_voice::VoiceTurn::from_prompt(&prompt_blocks)
+        } else {
+            None
+        };
         self.open_subagent_spawn_admission();
         if let Some(reservations) = &self.tool_context.task_completion_reservations
             && let Some(completion_id) = input_origin.completion_id()
@@ -910,7 +916,8 @@ impl SessionActor {
             let prompt_gate_verdict = self
                 .dispatch_prompt_submit_hook(
                     xai_grok_hooks::event::HookPayload::UserPromptSubmit {
-                        prompt: Some(text.clone()),
+                        input_modality: voice.as_ref().map(|_| "audio".to_owned()),
+                        prompt: voice.is_none().then(|| text.clone()),
                         subagent_type: self.subagent_type_label(),
                     },
                     Some(prompt_id),
@@ -1226,6 +1233,9 @@ impl SessionActor {
                     item
                 }
             };
+            if let (Some(voice), ConversationItem::User(user)) = (&voice, &mut user_chat) {
+                user.attach_live_audio(voice.id.clone());
+            }
             user_chat.set_prompt_index(current_prompt_index);
             if !self.is_cursor_harness() {
                 for image in &user_images {
@@ -1276,11 +1286,17 @@ impl SessionActor {
         }
         let turn_scope_guard =
             TurnSubagentScopeGuard::new(self.current_prompt_id.clone(), prompt_id.to_string());
-        let turn_model_id = self.current_model_id().await;
+        let turn_model_id = match &voice {
+            Some(turn) => turn.model.clone(),
+            None => self.current_model_id().await,
+        };
         let doom_event_model = turn_model_id.clone();
         let turn_timer = std::time::Instant::now();
         turn_completion_emitter.begin_turn_work(turn_model_id.clone(), turn_timer);
-        let mut turn_sampling = TurnSampling::default();
+        let mut turn_sampling = TurnSampling {
+            voice: voice.map(|v| (v, current_prompt_index)),
+            ..Default::default()
+        };
         let prompt_was_blocked = prompt_block.is_some();
         let mut result = if let Some((hook_name, reason)) = prompt_block {
             self.state.lock().await.arm_hook_block_hold();
@@ -3044,11 +3060,18 @@ impl SessionActor {
                     "transient_retry_attempts": transient_retry_attempts,
                 })),
             );
-            let requested_model =
-                crate::session::telemetry::requested_model_snapshot(request.model.as_deref());
+            let requested_model = crate::session::telemetry::requested_model_snapshot(
+                turn_sampling
+                    .voice
+                    .as_ref()
+                    .map(|(v, _)| v.model.as_str())
+                    .or(request.model.as_deref()),
+            );
             let model_timer = std::time::Instant::now();
-            let model_sampler_outcome = self
-                .run_turn_via_sampler(
+            let model_sampler_outcome = if let Some((voice, index)) = &turn_sampling.voice {
+                self.sample_live_voice(voice, *index, &request).await
+            } else {
+                self.run_turn_via_sampler(
                     request.clone(),
                     &mut rate_limit_waits,
                     TransientRetryState {
@@ -3060,7 +3083,8 @@ impl SessionActor {
                     salvage.awaiting_continuation(),
                     turn_parked,
                 )
-                .await;
+                .await
+            };
             let (response, latency) = match model_sampler_outcome {
                 Ok(SamplerTurnOutcome::Response(r, latency)) => {
                     salvage.response_arrived();

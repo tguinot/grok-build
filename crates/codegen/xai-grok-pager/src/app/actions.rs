@@ -197,6 +197,7 @@ pub enum Action {
     /// Toggle capture (`/voice`, Ctrl+Space, Esc while listening, recording-row `[stop]`, and Ctrl+Space on terminals without key releases).
     /// Stops if recording, otherwise starts.
     VoiceToggle,
+    LiveVoice,
     /// Stop capture unconditionally (Ctrl+Space hold-to-talk key release).
     /// Clears any pending cold-start so a release during pipeline spawn can't leave a hot mic.
     VoiceStop,
@@ -1408,6 +1409,7 @@ pub enum AfterSessionDelete {
 /// The event loop spawns these into a `JoinSet`; completions come back through [`TaskResult`] as `Action::TaskComplete`.
 #[derive(Debug)]
 pub enum Effect {
+    RecordLive(crate::voice::live::Recording),
     /// Run a `command` status line.
     RunStatusLineCommand(StatusLineRun),
     /// Create a new ACP session.
@@ -2384,6 +2386,14 @@ pub enum WorkspaceWriteCompletion {
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum TaskResult {
+    LiveCaptureProgress {
+        id: String,
+        phase: xai_grok_voice::realtime::CapturePhase,
+    },
+    LiveRecorded {
+        id: String,
+        result: Result<(), String>,
+    },
     /// Session lifecycle result paired with the memory mode pinned by the
     /// actor that produced it. The wrapper lets all lifecycle variants share
     /// one typed metadata path.

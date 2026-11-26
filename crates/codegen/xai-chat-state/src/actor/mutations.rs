@@ -37,6 +37,8 @@ pub(super) enum HistoryRewrite {
     /// Old tool-result hard-clear: content shrinks, item count and ordering
     /// unchanged → capture offsets stay valid. Token totals untouched.
     RetainedPrune,
+    /// Caption fills a user content part without changing item order or provider token totals.
+    VoiceCaption,
     /// Server-confirmed image strip: parts replaced in place
     /// (`strip_images_by_url`'s invariant), token totals untouched so the
     /// provider-reported total survives. Backup-gated, disk-acked persist.
@@ -63,7 +65,9 @@ impl ChatStateActor {
         let mut disk_ack = None;
         if changed > 0 {
             match kind {
-                HistoryRewrite::IntegrityRepair | HistoryRewrite::RetainedPrune => {
+                HistoryRewrite::IntegrityRepair
+                | HistoryRewrite::RetainedPrune
+                | HistoryRewrite::VoiceCaption => {
                     self.persistence.replace_history(&self.state.conversation);
                 }
                 HistoryRewrite::ImageStrip => {
@@ -78,6 +82,27 @@ impl ChatStateActor {
             self.rebase_turn_capture_offset();
         }
         (changed, disk_ack)
+    }
+
+    pub(super) fn set_voice_caption(&mut self, audio_id: String, caption: String) {
+        use xai_grok_sampling_types::conversation::VOICE_MESSAGE_LABEL;
+        self.rewrite_history(HistoryRewrite::VoiceCaption, |items| {
+            let part = items.iter_mut().rev().find_map(|item| match item {
+                ConversationItem::User(user)
+                    if user.live_audio_id.as_deref() == Some(&audio_id) =>
+                {
+                    user.content.last_mut()
+                }
+                _ => None,
+            });
+            if let Some(ContentPart::Text { text }) = part
+                && text.as_ref() == VOICE_MESSAGE_LABEL
+            {
+                *text = caption.into();
+                return 1;
+            }
+            0
+        });
     }
 
     /// Repair dangling tool calls (assistant call IDs with no `ToolResult`) and persist.

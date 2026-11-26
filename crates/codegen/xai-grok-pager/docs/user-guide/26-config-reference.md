@@ -670,7 +670,10 @@ User-level configuration lives in `$GROK_HOME/config.toml` (default `~/.grok/con
 
 | Key | Type / Values | Requirements | Managed | Details |
 | --- | --- | --- | --- | --- |
-| `voice.api_base` | `string` | `yes` | `user` | HTTPS API root for speech-to-text. Unset inherits `[endpoints].xai_api_base_url`. |
+| `voice.api_base` | `string` | `yes` | `user` | HTTPS API root for dictation and live voice. Unset inherits `[endpoints].xai_api_base_url`. |
+| `voice.live_model` | `string` | `yes` | `user` | Realtime speech-to-speech model used by `/live`. Defaults to `grok-voice-latest`. |
+| `voice.live_voice` | `string` | `yes` | `user` | Speaker voice used by `/live`. Defaults to `eve`. |
+| `voice.live_input_transcription` | `boolean` | `yes` | `user` | Request streaming input captions during `/live`. Defaults to `false`. |
 | `voice.language` | `string` | `yes` | `user` | Preferred STT language catalog code or `auto`. |
 | `voice.sample_rate` | `number` | `yes` | `user` | STT capture rate in Hz. |
 

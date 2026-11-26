@@ -145,6 +145,9 @@ pub enum ChatStateCommand {
     /// Record turn timing metadata.
     RecordTurnStart { timestamp_ms: i64 },
 
+    /// Fill the text projection of an already-admitted audio prompt.
+    SetVoiceCaption { audio_id: String, caption: String },
+
     /// Replace conversation history.
     ReplaceConversation {
         items: Vec<ConversationItem>,

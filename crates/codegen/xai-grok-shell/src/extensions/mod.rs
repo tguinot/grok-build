@@ -19,6 +19,7 @@ pub mod hooks;
 pub mod hunk_tracker;
 pub mod interject;
 pub mod jj;
+pub mod live_voice;
 pub mod marketplace;
 pub mod mcp;
 pub mod memory;

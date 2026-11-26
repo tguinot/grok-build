@@ -14,7 +14,7 @@ pub(super) use helpers::{
     parse_session_load_running_prompt_id, parse_session_memory_mode,
 };
 pub(crate) use helpers::{
-    EffectMeta, RestoreProgressMsg, SessionFlags, acp_send_bounded, compact_error,
+    EffectMeta, ProgressMsg, SessionFlags, acp_send_bounded, compact_error,
     is_disk_full_error, parse_worktree_restore_payload, parse_worktree_strategy_summary,
     persist_permission_mode_and_notify, persist_setting, sanitize_user_error,
 };
@@ -125,11 +125,18 @@ pub(crate) fn execute(
     acp_tx: &AcpAgentTx,
     cwd: &Path,
     session_flags: &SessionFlags,
-    progress_tx: &tokio::sync::mpsc::UnboundedSender<RestoreProgressMsg>,
+    progress_tx: &tokio::sync::mpsc::UnboundedSender<ProgressMsg>,
 ) -> (bool, EffectMeta) {
     let mut meta = EffectMeta::default();
     let effect_is_send_now = matches!(effect, Effect::SendPromptNow { .. });
     match effect {
+        Effect::RecordLive(recording) => {
+            let id = recording.id.clone();
+            let updates = progress_tx.clone();
+            tasks.spawn(recording.run(move |phase| {
+                let _ = updates.send(ProgressMsg::LiveCapture { id: id.clone(), phase });
+            }));
+        }
         Effect::RegisterActiveSession { session_id, cwd } => {
             crate::app::signal_handler::set_current_session_id(Some(session_id.clone()));
             if let Err(e) = xai_grok_active_sessions::register(xai_grok_active_sessions::ActiveSession {
@@ -1176,7 +1183,7 @@ pub(crate) fn execute(
                                 };
                                 if let Some(text) = msg {
                                     let _ = ptx
-                                        .send(RestoreProgressMsg {
+                                        .send(ProgressMsg::SessionRestore {
                                             agent_id,
                                             message: text,
                                         });

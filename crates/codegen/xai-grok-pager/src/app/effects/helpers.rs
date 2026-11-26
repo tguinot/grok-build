@@ -89,11 +89,10 @@ pub(crate) fn timed_out_while(step: &str) -> String {
          background, so give it a moment before trying again."
     )
 }
-/// Typed progress message for session restore.
-/// Keeps the progress channel from accepting arbitrary `TaskResult` variants.
-pub(crate) struct RestoreProgressMsg {
-    pub agent_id: AgentId,
-    pub message: String,
+/// Intermediate updates from an effect that is still running.
+pub(crate) enum ProgressMsg {
+    SessionRestore { agent_id: AgentId, message: String },
+    LiveCapture { id: String, phase: xai_grok_voice::realtime::CapturePhase },
 }
 pub(super) fn log_prompt_result(
     session_id: &acp::SessionId,

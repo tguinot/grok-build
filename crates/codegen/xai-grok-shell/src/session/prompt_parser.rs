@@ -125,6 +125,19 @@ pub(crate) async fn parse_prompt_with_skills(
 ) -> Result<ParsedPrompt, acp::Error> {
     let parse_span =
         xai_grok_telemetry::region::Region::from_span(tracing::info_span!("prompt.parse"));
+    if super::super::extensions::live_voice::VoiceTurn::from_prompt(prompt).is_some() {
+        if !authority.is_human_intent() {
+            return Err(acp::Error::invalid_params().data("live audio requires a human prompt"));
+        }
+        // The live sampler consumes the resource. There is no text query or file to expand.
+        return Ok(ParsedPrompt {
+            context: String::new(),
+            query: String::new(),
+            skill_information,
+            images: Vec::new(),
+            is_cursor,
+        });
+    }
     let allows_file_expansion = authority != super::InputAuthority::ModelAuthoredUntrusted;
     let mut message_parts: Vec<String> = Vec::new();
     let mut image_parts = Vec::new();

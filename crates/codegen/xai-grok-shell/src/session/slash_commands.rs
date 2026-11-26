@@ -542,6 +542,7 @@ pub const PAGER_COMMAND_KEYS: &[&str] = &[
     "view-plan",
     "vim-mode",
     "voice",
+    "live",
     "welcome",
     "workflow",
     "workflows",

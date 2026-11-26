@@ -321,6 +321,7 @@ pub(crate) fn test_app() -> AppView {
         distribution: xai_grok_config::Distribution::STOCK,
         voice_ui_active: false,
         voice_config: xai_grok_voice::VoiceConfig::default(),
+        live_voice: None,
         voice_auth: None,
         voice_session: xai_grok_voice::VoiceSessionId::default(),
         voice_trailing_final: None,
@@ -2205,7 +2206,7 @@ fn assert_tier_restricted_commands_present(app: &AppView) {
     let reg = app.welcome_prompt.slash_controller.registry();
     for name in TIER_RESTRICTED_COMMANDS {
         assert!(
-            reg.get(name).is_some(),
+            reg.get(name).is_some() == (*name != "live" || xai_grok_voice::AUDIO_SUPPORTED),
             "/{name} must be available when not tier-restricted (tools advertised)"
         );
     }

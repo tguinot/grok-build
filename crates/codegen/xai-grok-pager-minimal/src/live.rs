@@ -87,7 +87,21 @@ pub fn draw_live(app: &mut AppView, terminal: &mut PagerTerminal, ctx: &Terminal
         app.has_access(),
         app.is_zdr_blocked(),
     );
-    let pending_hint = minimal_pending_hint(&app.pending_action);
+    let pending_hint = minimal_pending_hint(&app.pending_action).or_else(|| {
+        app.live_voice
+            .as_ref()
+            .filter(|live| live.prompt_id.is_none())
+            .map(|live| {
+                if live.listening {
+                    "Mic on · pause to send · Esc to end"
+                } else if live.finish.is_some() {
+                    "Connecting live voice…"
+                } else {
+                    "Sending voice message…"
+                }
+                .to_owned()
+            })
+    });
     let transcript_hint = if minimal_api::minimal_ctrl_o_opens_transcript(app) {
         "ctrl+o transcript"
     } else {

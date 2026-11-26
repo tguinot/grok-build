@@ -1561,6 +1561,7 @@ mod tests {
             prompt_id: Some("p-1".into()),
             permission_mode: None,
             payload: HookPayload::UserPromptSubmit {
+                input_modality: None,
                 prompt: Some("deploy to prod".into()),
                 subagent_type: None,
             },

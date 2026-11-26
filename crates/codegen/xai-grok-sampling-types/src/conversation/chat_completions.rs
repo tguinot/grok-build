@@ -26,6 +26,7 @@ impl From<ChatRequestMessage> for ConversationItem {
                     synthetic_reason: SyntheticReason::Human,
                     cwd_generation: None,
                     prior_turn_interrupt: None,
+                    live_audio_id: None,
                     prompt_index: None,
                 })
             }

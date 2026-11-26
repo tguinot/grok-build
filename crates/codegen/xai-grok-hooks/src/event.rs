@@ -532,6 +532,9 @@ pub enum HookPayload {
     },
 
     UserPromptSubmit {
+        /// Audio turns arrive before a caption is available.
+        #[serde(rename = "inputModality", skip_serializing_if = "Option::is_none")]
+        input_modality: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         prompt: Option<String>,
         #[serde(rename = "subagentType", skip_serializing_if = "Option::is_none")]

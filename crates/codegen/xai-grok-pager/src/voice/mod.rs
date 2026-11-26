@@ -20,6 +20,7 @@
 //! partial yet keeps its target so its one final lands as the next draft.
 mod auth;
 mod handle;
+pub mod live;
 pub use auth::build_stt_routes;
 pub use handle::handle_tagged_voice_event;
 #[cfg(test)]

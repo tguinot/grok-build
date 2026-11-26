@@ -1590,3 +1590,94 @@ async fn pre_tool_batch_start_and_outcome_share_one_identity() {
         })
         .await;
 }
+
+/// A voice sample requests a real session tool. The ordinary pre-tool hook
+/// denies it and the next voice sample sees the paired denial in chat history.
+#[tokio::test(flavor = "current_thread")]
+async fn live_voice_turn_routes_tool_calls_through_pre_tool_hook() {
+    use crate::extensions::live_voice::{SAMPLE_METHOD, SampleRequest, VoiceTurn};
+    use xai_acp_lib::AcpClientMessage;
+
+    let local = tokio::task::LocalSet::new();
+    local.run_until(async {
+        let (actor, mut gateway, persistence) = test_actor().await;
+        drain_persistence(persistence);
+        *actor.agent.borrow_mut() = test_grok_build_agent_with_todo().await;
+        install_client_hook(
+            &actor,
+            xai_grok_hooks::event::HookEventName::PreToolUse,
+            &["voice-test"],
+        );
+        let actor = Arc::new(actor);
+        let (finished, mut stop) = tokio::sync::oneshot::channel();
+        let peer = tokio::task::spawn_local(async move {
+            let mut rounds = 0;
+            let mut denied = false;
+            loop {
+                let msg = tokio::select! {
+                    _ = &mut stop => break,
+                    Some(msg) = gateway.recv() => msg,
+                };
+                match msg {
+                    AcpClientMessage::ExtMethod(args) => {
+                        let body = match args.request.method.as_ref() {
+                            SAMPLE_METHOD => {
+                                let req: SampleRequest = serde_json::from_str(args.request.params.get()).unwrap();
+                                rounds += 1;
+                                if rounds == 1 {
+                                    assert!(req.input.audio_at.is_some());
+                                    assert!(!req.input.history.iter().any(|item| item.to_string().contains(crate::extensions::live_voice::VOICE_LABEL)));
+                                    assert!(req.input.tools.iter().any(|t| t["name"] == "todo_write"));
+                                    serde_json::json!({
+                                        "input_transcript": "update my list",
+                                        "text": "",
+                                        "calls": [{
+                                            "call_id": "voice-call", "name": "todo_write",
+                                            "arguments": r#"{"todos":[{"id":"t1","content":"test","status":"completed"}]}"#
+                                        }]
+                                    })
+                                } else {
+                                    assert_eq!(rounds, 2);
+                                    assert!(denied);
+                                    assert!(!req.input.history.iter().any(|i| i.to_string().contains("update my list")));
+                                    assert!(req.input.history.iter().any(|item| {
+                                        item["type"] == "function_call_output"
+                                            && item["call_id"] == "voice-call"
+                                            && item["output"].as_str().is_some_and(|s| s.contains("blocked in test"))
+                                    }));
+                                    serde_json::json!({"text": "The hook blocked the update.", "calls": []})
+                                }
+                            }
+                            "x.ai/hooks/run" => {
+                                denied = true;
+                                serde_json::json!({"decision": "deny", "systemMessage": "blocked in test"})
+                            }
+                            _ => serde_json::json!({}),
+                        };
+                        let raw = serde_json::value::to_raw_value(&body).unwrap();
+                        let _ = args.response_tx.send(Ok(acp::ExtResponse::new(raw.into())));
+                    }
+                    AcpClientMessage::SessionNotification(args) => {
+                        let _ = args.response_tx.send(Ok(()));
+                    }
+                    _ => {}
+                }
+            }
+            (rounds, denied)
+        });
+        let turn = VoiceTurn { id: "live-test".into(), model: "grok-voice-latest".into() };
+        let prompt = actor.handle_prompt(
+            "spoken-prompt",
+            vec![turn.prompt()],
+            PromptMode::Agent,
+            None, None, None, None, false, false, None, None, None,
+        );
+        let result = tokio::time::timeout(std::time::Duration::from_secs(15), Box::pin(prompt))
+            .await.unwrap().unwrap();
+        assert_eq!(result.stop_reason, acp::StopReason::EndTurn);
+        finished.send(()).unwrap();
+        assert_eq!(peer.await.unwrap(), (2, true));
+        let history = actor.chat_state_handle.get_conversation().await;
+        assert!(history.iter().any(|item| matches!(item, ConversationItem::User(u) if u.live_audio_id.as_deref() == Some("live-test")) && item.text_content().contains("update my list")));
+    }).await;
+}

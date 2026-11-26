@@ -19,6 +19,7 @@ mod import_claude;
 mod inline_feedback;
 mod interject;
 mod jump;
+mod live;
 mod modes;
 pub(crate) mod notes;
 mod permissions;

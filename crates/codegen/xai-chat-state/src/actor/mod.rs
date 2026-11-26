@@ -236,6 +236,9 @@ impl ChatStateActor {
             ChatStateCommand::RecordTurnStart { timestamp_ms } => {
                 self.state.turn_start_ms = Some(timestamp_ms);
             }
+            ChatStateCommand::SetVoiceCaption { audio_id, caption } => {
+                self.set_voice_caption(audio_id, caption)
+            }
             ChatStateCommand::ReplaceConversation {
                 items,
                 is_compaction,

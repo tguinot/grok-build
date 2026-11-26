@@ -14,6 +14,10 @@ pub struct VoiceConfig {
     /// Bases may end in `/v1` or `/xai/v1`; the default STT path de-duplicates a leading `v1/` so both become `…/v1/stt`.
     pub api_base: String,
     pub stt_ws_path: String,
+    pub live_model: String,
+    pub live_voice: String,
+    /// Request streaming input captions for conversation history.
+    pub live_input_transcription: bool,
     /// Preferred STT language (catalog code or `"auto"`). [`crate::language_for_api`] resolves it at connect time.
     pub language: String,
     pub sample_rate: u32,
@@ -32,6 +36,9 @@ impl Default for VoiceConfig {
         Self {
             api_base: "https://api.x.ai".into(),
             stt_ws_path: "/v1/stt".into(),
+            live_model: "grok-voice-latest".into(),
+            live_voice: "eve".into(),
+            live_input_transcription: false,
             language: "en".into(),
             sample_rate: DEFAULT_SAMPLE_RATE,
             stt_endpointing_ms: 400,
@@ -43,6 +50,14 @@ impl Default for VoiceConfig {
 }
 
 impl VoiceConfig {
+    pub fn realtime_url(&self) -> Result<url::Url, VoiceError> {
+        url::Url::parse_with_params(
+            &ws_url(&self.api_base, "/v1/realtime")?,
+            &[("model", self.live_model.as_str())],
+        )
+        .map_err(|err| VoiceError::Config(err.to_string()))
+    }
+
     /// Streaming STT WebSocket URL. Rejects plaintext `http://` / `ws://`.
     pub fn stt_ws_url(&self) -> Result<String, VoiceError> {
         ws_url(&self.api_base, &self.stt_ws_path)

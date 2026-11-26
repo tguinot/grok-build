@@ -432,6 +432,7 @@ fn dispatch_inner(action: Action, app: &mut AppView) -> Vec<Effect> {
             image_notice,
         } => super::interject::dispatch_send_prompt_now(app, text, images, image_notice),
         Action::EnableVoiceMode => dispatch_enable_voice_mode(app, true),
+        Action::LiveVoice => super::live::toggle(app),
         Action::VoiceToggle => dispatch_voice_toggle(app),
         Action::VoiceStop => dispatch_voice_stop(app),
         Action::SendBashCommand(cmd) => dispatch_send_bash_command(app, cmd),

@@ -3,7 +3,7 @@ license = "Apache-2.0"
 name = "xai-grok-voice"
 version = "0.1.0"
 edition.workspace = true
-description = "Voice dictation (streaming STT) for Grok Build CLI"
+description = "Voice dictation and realtime speech-to-speech for Grok Build CLI"
 
 [dependencies]
 anyhow = { workspace = true }
@@ -11,6 +11,7 @@ futures-util = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 strum = { workspace = true }
+tempfile = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "macros", "rt", "rt-multi-thread"] }
 tokio-util = { workspace = true }
@@ -43,7 +44,7 @@ default = ["audio"]
 # sandbox (it has no audio device), which is what the pager's local PTY e2e
 # test needs.
 default-bazel = []
-audio = ["dep:cpal"]
+audio = ["dep:cpal", "dep:tempfile"]
 
 # cpal is only used by the non-Linux capture backend. Gating it to non-Linux
 # keeps `alsa-sys` (a NEEDED `libasound.so.2`) out of the static musl build; on

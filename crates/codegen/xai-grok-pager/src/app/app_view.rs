@@ -450,7 +450,7 @@ fn parse_esc_ttl(raw: Option<String>) -> Duration {
 /// To restrict another command for these tiers, add its canonical name (no leading `/`) here.
 /// Matching covers aliases automatically via [`crate::slash::registry::CommandRegistry::set_restricted_commands`].
 pub(crate) const TIER_RESTRICTED_COMMANDS: &[&str] =
-    &["usage", "imagine", "imagine-video", "voice"];
+    &["usage", "imagine", "imagine-video", "voice", "live"];
 /// Whether a subscription-tier display name is a tier with restricted commands: the free tier and X Basic.
 /// Free covers no subscription (`None`) or an explicit "Free"; X Basic covers CCP display name "X Basic" with JWT claim fallback "x_basic".
 /// The pager's *cosmetic* slash-command gate treats an absent tier (`None`) as restricted (it recovers live on the next settings update).
@@ -1083,6 +1083,7 @@ pub struct AppView {
     pub voice_config: xai_grok_voice::VoiceConfig,
     /// Auth for STT (OAuth session via shell `AuthManager`, or `XAI_API_KEY`).
     /// `None` until the pipeline is first started (lazy on `/voice`).
+    pub live_voice: Option<crate::voice::live::LiveTurn>,
     pub voice_auth: Option<xai_grok_voice::SharedVoiceAuth>,
     /// Commands into the voice pipeline (start/stop capture; toggle, not hold).
     pub voice_cmd_tx: Option<tokio::sync::mpsc::Sender<xai_grok_voice::VoiceCommand>>,
@@ -1597,6 +1598,7 @@ impl AppView {
             distribution: xai_grok_config::Distribution::current(),
             voice_ui_active: false,
             voice_config: xai_grok_voice::VoiceConfig::default(),
+            live_voice: None,
             voice_auth: None,
             voice_cmd_tx: None,
             voice_state: VoiceState::Idle,
@@ -1764,6 +1766,18 @@ impl AppView {
     /// Keeps stop controls and the recording session aligned.
     /// Run by the event loop each tick; no-op unless recording.
     pub fn enforce_voice_session_bound(&mut self) {
+        if self.live_voice.as_ref().is_some_and(|live| {
+            !self.voice_can_start_pipeline()
+                || self.is_voice_tier_restricted()
+                || self.active_view.agent_id() != Some(live.agent)
+                || self.agents.get(&live.agent).is_none_or(|agent| {
+                    agent.session.session_id.as_ref() != Some(&live.session)
+                        || agent.session.state.is_cancelling()
+                        || (live.prompt_id.is_none() && agent.session.state.is_busy())
+                })
+        }) {
+            self.live_voice = None;
+        }
         let in_flight = self.voice_state.is_listening() || self.voice_state.blocks_new_capture();
         if !in_flight || self.voice_target_on_active_surface() {
             return;
@@ -1780,6 +1794,15 @@ impl AppView {
         let key = key_event?;
         if key.code != KeyCode::Esc || !key.modifiers.is_empty() {
             return None;
+        }
+        if self
+            .live_voice
+            .as_ref()
+            .is_some_and(|live| live.prompt_id.is_none())
+        {
+            self.live_voice = None;
+            self.show_toast("Live recording discarded");
+            return Some(InputOutcome::Changed);
         }
         if self.voice_listening() {
             Some(InputOutcome::Action(Action::VoiceToggle))
@@ -4265,7 +4288,8 @@ impl AppView {
         let privacy_banner = self.privacy_banner_should_show();
         let voice_available = self.voice_available();
         let voice_on_surface = self.voice_target_on_active_surface();
-        let voice_listening = voice_on_surface && self.voice_listening();
+        let voice_listening = (voice_on_surface && self.voice_listening())
+            || self.live_voice.as_ref().is_some_and(|live| live.listening);
         let voice_interim = voice_on_surface
             .then(|| self.voice_interim().map(str::to_owned))
             .flatten();

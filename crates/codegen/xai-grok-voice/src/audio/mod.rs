@@ -42,3 +42,8 @@ mod capture_linux;
 pub use capture_linux::{
     CaptureHandle, capture_pcm_for_duration, input_device_info, spawn_pcm_capture,
 };
+
+mod playback;
+pub(crate) use playback::Speaker;
+#[cfg(not(target_os = "linux"))]
+pub(crate) use playback::run_playback_child_cli;

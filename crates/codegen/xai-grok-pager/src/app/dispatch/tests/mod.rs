@@ -4,6 +4,7 @@ mod billing;
 mod cta_e2e;
 mod dashboard;
 mod jump;
+mod live_voice;
 mod mid_text_btw;
 mod mid_text_goal;
 mod modes;
@@ -335,6 +336,7 @@ fn test_app() -> AppView {
         distribution: xai_grok_config::Distribution::STOCK,
         voice_ui_active: false,
         voice_config: xai_grok_voice::VoiceConfig::default(),
+        live_voice: None,
         voice_auth: None,
         voice_session: xai_grok_voice::VoiceSessionId::default(),
         voice_trailing_final: None,

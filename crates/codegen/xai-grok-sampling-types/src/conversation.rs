@@ -235,10 +235,17 @@ pub enum PriorTurnInterrupt {
     Unknown,
 }
 
+/// Text projection for a spoken user message until a caption is available.
+pub const VOICE_MESSAGE_LABEL: &str = "Voice message";
+
 /// User message with text and optional images
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UserItem {
     pub content: Vec<ContentPart>,
+    /// Identifies native audio held by the originating pager for this turn. The final
+    /// text part projects it as a caption (or a label) for text-only samplers and replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_audio_id: Option<String>,
     /// `Human` is omitted on write and filled in when absent, so real user turns serialize as they did when this field was optional.
     #[serde(default, skip_serializing_if = "SyntheticReason::is_human")]
     pub synthetic_reason: SyntheticReason,
@@ -256,6 +263,17 @@ pub struct UserItem {
     /// The recount can drift from this coordinate (interjection echoes, image-only prompts).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_index: Option<usize>,
+}
+
+impl UserItem {
+    pub fn attach_live_audio(&mut self, id: String) {
+        self.live_audio_id = Some(id);
+        self.content
+            .retain(|part| !matches!(part, ContentPart::Text { text } if text.is_empty()));
+        self.content.push(ContentPart::Text {
+            text: VOICE_MESSAGE_LABEL.into(),
+        });
+    }
 }
 
 /// Assistant response with tool calls.
@@ -665,6 +683,20 @@ pub struct ConversationRequest {
 }
 
 impl ConversationRequest {
+    /// Function definitions visible to the model. A configured hosted tool owns its wire name.
+    pub fn client_function_tools(&self) -> impl Iterator<Item = &ToolSpec> {
+        self.tools.iter().filter(|t| {
+            let collides = self.hosted_tools.iter().any(|h| h.wire_name() == t.name);
+            if collides {
+                tracing::warn!(
+                    tool = %t.name,
+                    "dropping function tool that collides with a backend-hosted tool"
+                );
+            }
+            !collides
+        })
+    }
+
     /// Strip every image; returns the stripped URLs.
     pub fn strip_images(&mut self) -> Vec<Arc<str>> {
         strip_images_where(&mut self.items, |_| true)
@@ -979,6 +1011,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::Human,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -990,6 +1023,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::Human,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1005,6 +1039,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::CompactionMeta,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1020,6 +1055,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::SystemReminder,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1033,6 +1069,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::LengthContinue,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1060,6 +1097,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::ProjectInstructions,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1073,6 +1111,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::WorkingDirectorySwitch,
             cwd_generation: Some(cwd_generation),
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1086,6 +1125,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::AgentMessage,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1101,6 +1141,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::AutoContinue,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1116,6 +1157,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::AutoRecovery,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1130,6 +1172,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::Interjection,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1143,6 +1186,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::TaskCompleted,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1156,6 +1200,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::SubagentCompleted,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1169,6 +1214,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::NotificationDrain,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1182,6 +1228,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::GoalSummary,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1197,6 +1244,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::GoalClassifierNudge,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1210,6 +1258,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::SchedulerFired,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }
@@ -1223,6 +1272,7 @@ impl ConversationItem {
             synthetic_reason: SyntheticReason::StopHookFeedback,
             cwd_generation: None,
             prior_turn_interrupt: None,
+            live_audio_id: None,
             prompt_index: None,
         })
     }

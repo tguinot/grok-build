@@ -46,6 +46,12 @@ impl ChatStateHandle {
         Self { cmd_tx }
     }
 
+    pub fn set_voice_caption(&self, audio_id: String, caption: String) {
+        let _ = self
+            .cmd_tx
+            .send(ChatStateCommand::SetVoiceCaption { audio_id, caption });
+    }
+
     // ═══ Fire-and-forget mutations ═══
 
     /// Push a user message into the conversation.

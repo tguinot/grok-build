@@ -1491,7 +1491,39 @@ impl AcpUpdateTracker {
         meta: &NotificationMeta,
         scrollback: &mut ScrollbackState,
     ) -> bool {
-        let text = extract_text_from_content(&chunk.content);
+        use xai_grok_shell::extensions::live_voice::{CAPTION_META, VOICE_LABEL, VoiceTurn};
+        if chunk_meta_flag(&chunk, CAPTION_META) {
+            let prompt_index = chunk
+                .meta
+                .as_ref()
+                .and_then(|m| m.get(user_message_chunk_meta::PROMPT_INDEX))
+                .and_then(|v| v.as_u64());
+            let acp::ContentBlock::Text(caption) = &chunk.content else {
+                return false;
+            };
+            let Some(index) = prompt_index else {
+                return false;
+            };
+            // The original audio echo binds the optimistic row to this index, including on replay.
+            let row = scrollback.entries_mut().rev().find(|entry| matches!(&entry.block,
+                RenderBlock::UserPrompt(b) if !b.is_interjection && b.prompt_index == Some(index as usize)));
+            if let Some(row) = row
+                && let RenderBlock::UserPrompt(block) = &mut row.block
+            {
+                block.text.clone_from(&caption.text);
+                block.prompt_index = Some(index as usize);
+                row.invalidate_cache();
+                let id = row.id;
+                scrollback.mark_height_dirty(id);
+                return true;
+            }
+            return false;
+        }
+        let text = if VoiceTurn::from_prompt(std::slice::from_ref(&chunk.content)).is_some() {
+            VOICE_LABEL.to_owned()
+        } else {
+            extract_text_from_content(&chunk.content)
+        };
         if self.skip_next_skill_body {
             self.skip_next_skill_body = false;
             return false;

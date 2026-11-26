@@ -1,6 +1,6 @@
 //! Voice input for Grok Build CLI: an xAI streaming STT client and the [`run_voice_pipeline`] task that emits [`VoiceEvent`]s for the pager.
 //!
-//! Voice is dictation only: the mic streams to STT and the transcript lands in the prompt box.
+//! Live turns exchange microphone and speaker PCM with the realtime model.
 //!
 //! On macOS and Linux the mic is opened in a short-lived subprocess, so the long-lived TUI never pays the audio stack's permanent memory cost.
 //! See [`audio`] and [`maybe_run_capture_subprocess`].
@@ -19,10 +19,12 @@ pub mod event;
 pub mod language;
 pub mod pipeline;
 pub mod probe;
+pub mod realtime;
 pub mod stt;
 pub mod transcriber;
 #[cfg(any(test, feature = "audio"))]
 mod wav;
+mod websocket;
 
 pub use auth::{SharedVoiceAuth, StaticVoiceAuth, VoiceAuthError, VoiceAuthProvider};
 pub use config::VoiceConfig;
@@ -53,12 +55,23 @@ pub const AUDIO_SUPPORTED: bool = cfg!(feature = "audio");
 /// See [`audio::capture_subprocess`](audio) for why capture is out of process.
 /// Intercepted via [`maybe_run_capture_subprocess`] at the very top of `main`, before any TUI/agent/tokio init, so the child stays minimal.
 pub const MIC_CAPTURE_SUBCOMMAND: &str = "__mic-capture";
+#[cfg(all(feature = "audio", not(target_os = "linux")))]
+const SPEAKER_PLAY_SUBCOMMAND: &str = "__speaker-play";
 
-/// If this process was re-exec'd as the hidden mic-capture helper, run it and return `Some(exit_code)`; otherwise `None` (a normal invocation).
+/// If this process was re-exec'd as the hidden microphone or speaker helper, run it and return `Some(exit_code)`; otherwise `None` (a normal invocation).
 /// Call at the very top of `main` in every binary that links this crate with `audio` (the pager composition root and `voice-probe`).
 /// This mirrors the pager's mermaid render child intercept.
 pub fn maybe_run_capture_subprocess() -> Option<i32> {
     let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    #[cfg(all(feature = "audio", not(target_os = "linux")))]
+    if argv.get(1).and_then(|arg| arg.to_str()) == Some(SPEAKER_PLAY_SUBCOMMAND) {
+        return Some(audio::run_playback_child_cli(
+            argv.into_iter()
+                .skip(2)
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+        ));
+    }
     if !is_capture_subcommand(&argv) {
         return None;
     }
@@ -86,7 +99,7 @@ pub fn maybe_run_capture_subprocess() -> Option<i32> {
     }
 }
 
-/// Whether `argv` (the full process argv, including argv[0]) invokes the hidden mic-capture helper, i.e. argv[1] is [`MIC_CAPTURE_SUBCOMMAND`].
+/// Whether `argv` (the full process argv, including argv[0]) invokes the hidden microphone or speaker helper, i.e. argv[1] is [`MIC_CAPTURE_SUBCOMMAND`].
 /// Pure so the dispatch decision is unit-testable without mutating the process's real args.
 fn is_capture_subcommand(argv: &[std::ffi::OsString]) -> bool {
     argv.get(1).and_then(|a| a.to_str()) == Some(MIC_CAPTURE_SUBCOMMAND)

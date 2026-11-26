@@ -63,7 +63,7 @@ fn voice_target_for_view(app: &AppView) -> Option<VoiceTarget> {
 /// That keybinding bypasses the slash registry (`/voice` is instead hidden and upsold via the deny list).
 /// Elsewhere (e.g. the welcome screen, which has no agent to host a modal) it is a silent no-op.
 /// Never starts voice; always returns no effects.
-fn open_voice_tier_upsell(app: &mut AppView) -> Vec<Effect> {
+pub(super) fn open_voice_tier_upsell(app: &mut AppView) -> Vec<Effect> {
     let login_method = app.login_method_id.as_ref().map(|id| id.0.to_string());
     match app.active_view {
         ActiveView::Agent(id) => {
@@ -88,6 +88,9 @@ fn open_voice_tier_upsell(app: &mut AppView) -> Vec<Effect> {
 /// A build without audio capture (only the Bazel test build; every shipped binary compiles `audio` in)
 /// The matching Ctrl+Space release (see [`dispatch_voice_stop`]) then ends *this* session and only this one.
 pub(super) fn dispatch_enable_voice_mode(app: &mut AppView, from_hold: bool) -> Vec<Effect> {
+    if app.live_voice.is_some() {
+        return super::live::finish_recording(app);
+    }
     // `/voice` is hidden where the build withholds voice; the chord still arrives here.
     if super::ctx::refuse_withheld(app, xai_grok_config::Capability::Voice) {
         return vec![];
@@ -140,6 +143,9 @@ pub(super) fn dispatch_enable_voice_mode(app: &mut AppView, from_hold: bool) -> 
 /// While recording this stops; otherwise it starts, enabling voice mode and spawning the pipeline if needed, exactly like `/voice`.
 /// Running `/voice` first is not required.
 pub(super) fn dispatch_voice_toggle(app: &mut AppView) -> Vec<Effect> {
+    if app.live_voice.is_some() {
+        return super::live::finish_recording(app);
+    }
     if app.voice_state.blocks_new_capture() {
         app.show_toast(TRANSCRIBING_TOAST);
         return vec![];

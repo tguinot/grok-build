@@ -84,6 +84,7 @@ pub fn builtin_commands() -> Vec<Arc<dyn SlashCommand>> {
         Arc::new(plugin::PluginsCommand),
         Arc::new(btw::BtwCommand),
         Arc::new(voice::VoiceCommand),
+        Arc::new(voice::LiveCommand),
         Arc::new(new::NewCommand),
         // Per turn.
         Arc::new(effort::EffortCommand),

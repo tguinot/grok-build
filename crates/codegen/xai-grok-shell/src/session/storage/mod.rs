@@ -540,6 +540,7 @@ pub(crate) mod chat_rebuild {
                 synthetic_reason,
                 cwd_generation: None,
                 prior_turn_interrupt: None,
+                live_audio_id: None,
                 prompt_index: None,
             });
             self.item_count += 1;

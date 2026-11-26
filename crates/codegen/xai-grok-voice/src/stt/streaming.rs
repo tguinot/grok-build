@@ -4,10 +4,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::error::{Error as WsError, ProtocolError};
-use tokio_tungstenite::tungstenite::handshake::client::Request as WsRequest;
-use tokio_tungstenite::tungstenite::http::HeaderValue;
 use url::Url;
 
 use crate::config::VoiceConfig;
@@ -35,44 +32,7 @@ impl StreamingSttSession {
     /// Connect and wait for `transcript.created` before sending audio.
     pub async fn connect(config: &VoiceConfig, bearer: &str) -> Result<Self, VoiceError> {
         let url = build_stt_ws_url(config)?;
-        let mut request = url
-            .as_str()
-            .into_client_request()
-            .map_err(|e| VoiceError::WebSocket(format!("request: {e}")))?;
-        request.headers_mut().insert(
-            "Authorization",
-            format!("Bearer {bearer}")
-                .parse()
-                .map_err(|e| VoiceError::WebSocket(format!("auth header: {e}")))?,
-        );
-
-        // These headers identify the client so the backend can attribute and meter voice usage, mirroring the sampler and
-        // imagine request paths. Billing itself follows the `Authorization` bearer (per-user for OAuth, BYOK key owner
-        // otherwise); these only enrich attribution. A skip is never fatal: the connection is fully authorized without them
-        insert_optional_header(
-            &mut request,
-            "x-grok-client-identifier",
-            &config.client_identifier,
-        );
-        insert_optional_header(&mut request, "User-Agent", &config.user_agent);
-
-        // The default connector never sees the shared trust config.
-        let connector =
-            tokio_tungstenite::Connector::Rustls(xai_grok_extra_ca::rustls_client_config());
-        let disable_nagle = false;
-        let (ws, _) = tokio::time::timeout(
-            Duration::from_secs(15),
-            tokio_tungstenite::connect_async_tls_with_config(
-                request,
-                None,
-                disable_nagle,
-                Some(connector),
-            ),
-        )
-        .await
-        .map_err(|_| VoiceError::WebSocket("connect timed out".into()))?
-        .map_err(|e| VoiceError::WebSocket(format!("connect: {e}")))?;
-
+        let ws = crate::websocket::connect(&url, config, bearer).await?;
         let (mut ws_write, mut ws_read) = ws.split();
         let (audio_tx, mut audio_rx) = mpsc::channel::<Vec<u8>>(64);
         let (event_tx, event_rx) = mpsc::channel::<StreamingSttEvent>(64);
@@ -208,26 +168,6 @@ fn is_benign_disconnect(err: &WsError) -> bool {
     )
 }
 
-/// Insert `name: value` into the handshake request, unless `value` is empty (header omitted) or invalid (skipped with a debug log).
-/// A missing identity header never fails the connection; the bearer alone fully authorizes the request.
-/// These headers only enrich server-side attribution.
-fn insert_optional_header(request: &mut WsRequest, name: &'static str, value: &str) {
-    if value.is_empty() {
-        return;
-    }
-    match HeaderValue::from_str(value) {
-        Ok(header_value) => {
-            request.headers_mut().insert(name, header_value);
-        }
-        Err(e) => {
-            tracing::debug!(
-                header = name,
-                "skipping voice STT header (invalid value): {e}"
-            );
-        }
-    }
-}
-
 fn build_stt_ws_url(config: &VoiceConfig) -> Result<Url, VoiceError> {
     // Resolve `auto` and aliases here so the wire value is always a concrete catalog code (the STT API does not accept `auto`, unlike TTS)
     let language = crate::language_for_api(&config.language);
@@ -293,31 +233,5 @@ mod tests {
         };
         let url = build_stt_ws_url(&cfg).unwrap();
         assert!(url.query().unwrap_or_default().contains("language=ja"));
-    }
-
-    #[test]
-    fn optional_header_inserted_when_present_skipped_when_empty() {
-        let mut req = "wss://api.x.ai/v1/stt".into_client_request().unwrap();
-        insert_optional_header(&mut req, "x-grok-client-identifier", "grok-shell");
-        insert_optional_header(&mut req, "User-Agent", "");
-        assert_eq!(
-            req.headers().get("x-grok-client-identifier").unwrap(),
-            "grok-shell"
-        );
-        assert!(
-            req.headers().get("user-agent").is_none(),
-            "empty value must omit the header entirely"
-        );
-    }
-
-    #[test]
-    fn optional_header_skips_invalid_value_without_panic() {
-        let mut req = "wss://api.x.ai/v1/stt".into_client_request().unwrap();
-        // A control char is not a valid header value; it must be dropped silently, never panic or fail the (already-authorized) handshake
-        insert_optional_header(&mut req, "User-Agent", "bad\nvalue");
-        assert!(
-            req.headers().get("user-agent").is_none(),
-            "invalid value must omit the header, not panic"
-        );
     }
 }

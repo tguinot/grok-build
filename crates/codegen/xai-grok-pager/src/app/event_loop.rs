@@ -918,7 +918,7 @@ fn run_pending_mode_switch(
     input_rx: &mut tokio::sync::mpsc::UnboundedReceiver<TimedInputEvent>,
     presenter: &mut Presenter,
     tasks: &mut JoinSet<TaskResult>,
-    progress_tx: &tokio::sync::mpsc::UnboundedSender<effects::RestoreProgressMsg>,
+    progress_tx: &tokio::sync::mpsc::UnboundedSender<effects::ProgressMsg>,
     status_line_refresh_interval: &mut Option<Duration>,
     status_line_refresh_at: &mut Option<Instant>,
 ) -> bool {
@@ -1645,9 +1645,10 @@ pub(crate) async fn run(
     let mut session_load_barrier = SessionLoadBarrier::new();
     let mut acp_peek: Option<AcpClientMessage> = None;
     let (progress_tx, mut progress_rx) =
-        tokio::sync::mpsc::unbounded_channel::<effects::RestoreProgressMsg>();
+        tokio::sync::mpsc::unbounded_channel::<effects::ProgressMsg>();
     let mut voice_rx = None::<tokio::sync::mpsc::Receiver<xai_grok_voice::TaggedVoiceEvent>>;
-    let voice_auth_factory = connection.auth_manager.clone();
+    let voice_routes = crate::voice::build_stt_routes(connection.auth_manager.clone());
+    app.voice_auth = Some(voice_routes.auth.clone());
     let mut tick_interval = tick_interval;
     let mut animation_tick_at: Option<Instant> = None;
     let ack_deadlines = crate::app::prompt_ack::PromptAckDeadlines::from_process_env();
@@ -1938,14 +1939,12 @@ pub(crate) async fn run(
         }
         if let VoiceState::ColdStart { hold, target } = app.voice_state {
             if app.voice_cmd_tx.is_none() && app.voice_can_start_pipeline() {
-                let stt_routes = crate::voice::build_stt_routes(voice_auth_factory.clone());
-                app.voice_auth = Some(stt_routes.auth.clone());
                 let (cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(32);
                 let (event_tx, event_rx) = tokio::sync::mpsc::channel(128);
                 let voice_config = app.voice_config.clone();
                 tokio::spawn(xai_grok_voice::run_voice_pipeline(
                     voice_config,
-                    stt_routes,
+                    voice_routes.clone(),
                     cmd_rx,
                     event_tx,
                 ));
@@ -2367,9 +2366,9 @@ pub(crate) async fn run(
             }
 
             Some(msg) = progress_rx.recv() => {
-                let result = TaskResult::SessionRestoreProgress {
-                    agent_id: msg.agent_id,
-                    message: msg.message,
+                let result = match msg {
+                    effects::ProgressMsg::SessionRestore { agent_id, message } => TaskResult::SessionRestoreProgress { agent_id, message },
+                    effects::ProgressMsg::LiveCapture { id, phase } => TaskResult::LiveCaptureProgress { id, phase },
                 };
                 let effs = dispatch::dispatch(Action::TaskComplete(result), &mut app);
                 if process_effects(effs, &mut tasks, &mut app, &progress_tx) {
@@ -3202,7 +3201,7 @@ async fn drain_and_process(
     input_rx: &mut tokio::sync::mpsc::UnboundedReceiver<TimedInputEvent>,
     app: &mut AppView,
     tasks: &mut JoinSet<TaskResult>,
-    progress_tx: &tokio::sync::mpsc::UnboundedSender<effects::RestoreProgressMsg>,
+    progress_tx: &tokio::sync::mpsc::UnboundedSender<effects::ProgressMsg>,
     csi_filter: &mut super::csi_filter::CsiFragmentFilter,
     x10_filter: &mut super::x10_filter::X10ReassemblyFilter,
     xt_filter: &mut super::xt_filter::XtversionFilter,
@@ -3953,7 +3952,7 @@ fn process_effects(
     effs: Vec<super::actions::Effect>,
     tasks: &mut JoinSet<TaskResult>,
     app: &mut AppView,
-    progress_tx: &tokio::sync::mpsc::UnboundedSender<effects::RestoreProgressMsg>,
+    progress_tx: &tokio::sync::mpsc::UnboundedSender<effects::ProgressMsg>,
 ) -> bool {
     let flags = session_flags_for_effects(app, &effs);
     let mut effs = effs.into_iter().peekable();

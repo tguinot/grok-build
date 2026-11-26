@@ -148,6 +148,7 @@ impl CommandRegistry {
         hidden.insert("recap".to_string());
         // Voice is fail-closed until `set_voice_visible` runs after the runtime gate resolves (GA default on; remote kill switch may hide)
         hidden.insert("voice".to_string());
+        hidden.insert("live".to_string());
         // `/auto` is fail-closed: hidden until `set_auto_mode_available(true)`.
         hidden.insert("auto".to_string());
         // Memory commands follow the shell's own gate: shown once the ACP catalog advertises them.
@@ -362,6 +363,7 @@ impl CommandRegistry {
     /// Hidden by default in [`Self::new`]; revealed when the gate is on (startup default on, or after a remote kill switch is lifted).
     pub fn set_voice_visible(&mut self, visible: bool) {
         self.set_command_visible("voice", visible);
+        self.set_command_visible("live", visible && xai_grok_voice::AUDIO_SUPPORTED);
     }
 
     /// Gate `/auto` on the auto permission-mode feature.

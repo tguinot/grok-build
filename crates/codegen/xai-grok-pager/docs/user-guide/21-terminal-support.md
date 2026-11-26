@@ -237,6 +237,40 @@ If Grok stops receiving mouse input, re-enable mouse reporting in the terminal:
 - **Apple Terminal**: **View → Allow Mouse Reporting** (`Cmd+R`).
 - **iTerm2**: **Settings → Profiles → Terminal → Enable mouse reporting**.
 
+### Talk to the agent with `/live`
+
+In an agent session, enter `/live` and wait for the microphone indicator.
+Audio streams to the live model as you speak. After about a second of quiet
+the pager ends your turn and the agent requests a reply. With voice shortcuts
+enabled, press F8 to end the turn immediately. Grok speaks its reply and
+listens again when the turn finishes. Approve tool requests in the terminal
+as you would for a typed prompt. The terminal
+shows “Voice message” until an input caption arrives. Grok keeps available
+captions, replies, and tool results for later turns. Enable
+`voice.live_input_transcription` to request streaming captions. A caption is
+optional for both spoken replies and tool calls. A `UserPromptSubmit` hook
+receives `inputModality: "audio"` and no prompt text for a spoken turn. Enter `/live` again to end the conversation, or press Esc
+while recording to discard that recording and turn the microphone off.
+
+Live voice uses your existing xAI sign-in or configured API key. On Linux,
+playback uses `pw-play`, `paplay`, or `aplay`. You can select the realtime
+model and speaker in the [voice configuration](26-config-reference.md#voice).
+
+If recording starts but you get no reply, launch the pager with a voice-only
+trace, then reproduce the problem with one spoken request.
+
+```sh
+GROK_LOG_FILE="$PWD/grok-live.log" RUST_LOG='off,grok_live=debug' ./target/release/xai-grok-pager
+```
+
+The trace records microphone byte counts and peak levels, the shell handoff,
+audio commit, model response, and playback. A peak of zero
+throughout means the capture device supplied silence. On macOS, check the
+terminal under **System Settings → Privacy & Security → Microphone**. If the
+peak moves but recording continues after you pause, press F8 once to send the
+utterance manually. The voice trace contains counts and event names only for
+speech and tool data.
+
 ### Voice dictation records nothing
 
 After about 10 seconds without a transcript, Grok stops capture and shows

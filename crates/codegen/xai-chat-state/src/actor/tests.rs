@@ -770,6 +770,28 @@ async fn increment_prompt_index_emits_event() {
 }
 
 #[tokio::test]
+async fn delayed_voice_caption_persists_on_its_original_prompt() {
+    use xai_grok_sampling_types::conversation::VOICE_MESSAGE_LABEL;
+    let mut h = TestHarness::new();
+    let mut spoken = ConversationItem::user("prior turn context");
+    let ConversationItem::User(user) = &mut spoken else { unreachable!() };
+    user.attach_live_audio("recording".into());
+    h.handle.push_user_message(spoken);
+    h.handle.push_user_message(ConversationItem::user(VOICE_MESSAGE_LABEL));
+    h.handle.get_conversation().await;
+    h.drain_persistence();
+
+    h.handle.set_voice_caption("recording".into(), "read the file".into());
+    h.handle.set_voice_caption("recording".into(), "duplicate".into());
+    h.handle.set_voice_caption("obsolete".into(), "wrong turn".into());
+    let items = h.handle.get_conversation().await;
+    assert_eq!(items[0].text_content(), "prior turn context\nread the file");
+    assert_eq!(items[1].text_content(), VOICE_MESSAGE_LABEL);
+    assert!(matches!(h.drain_persistence().as_slice(), [PersistenceRecord::ReplaceHistory(saved)]
+        if saved[0].text_content() == items[0].text_content()));
+}
+
+#[tokio::test]
 async fn replace_conversation_persists_and_emits_reset() {
     let mut h = TestHarness::new();
     h.handle.push_user_message(ConversationItem::user("a"));

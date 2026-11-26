@@ -751,6 +751,9 @@ fn handle_interjection(notif: &acp::ExtNotification, app: &mut AppView) -> bool 
 }
 fn handle_ext_method(ext: xai_acp_lib::AcpArgs<acp::ExtRequest>, app: &mut AppView) -> bool {
     match ext.request.method.as_ref() {
+        xai_grok_shell::extensions::live_voice::SAMPLE_METHOD => {
+            crate::voice::live::sample(ext, app)
+        }
         "x.ai/ask_user_question" => handle_ask_user_question(ext, app),
         "x.ai/exit_plan_mode" => handle_exit_plan_mode(ext, app),
         "x.ai/mcp/elicit" => handle_mcp_elicit(ext, app),

@@ -846,13 +846,47 @@ pub(super) fn dispatch_task_result(result: TaskResult, app: &mut AppView) -> Vec
             }
             vec![]
         }
+        TaskResult::LiveCaptureProgress { id, phase } => {
+            use xai_grok_voice::realtime::CapturePhase;
+            if let Some(live) = &mut app.live_voice
+                && live.turn.id == id
+                && live.finish.is_some()
+            {
+                match phase {
+                    CapturePhase::Listening => {
+                        live.listening = true;
+                        app.show_toast("Live voice · pause or press F8 to send · /live to end");
+                    }
+                    CapturePhase::Sending => {
+                        live.listening = false;
+                        live.finish.take();
+                        app.show_toast("Sending voice message…");
+                    }
+                }
+            }
+            vec![]
+        }
+        TaskResult::LiveRecorded { id, result } => super::live::recorded(app, id, result),
         TaskResult::PromptResponse {
             agent_id,
             result,
             http_status,
             prompt_id,
         } => {
-            let effects = handle_prompt_response(app, agent_id, result, http_status, prompt_id);
+            let voice_finished = app.live_voice.as_ref().is_some_and(|live| {
+                live.agent == agent_id && live.prompt_id.is_some() && live.prompt_id == prompt_id
+            });
+            let listen_again = voice_finished
+                && result
+                    .as_ref()
+                    .is_ok_and(|response| response.stop_reason == acp::StopReason::EndTurn);
+            if voice_finished {
+                app.live_voice = None;
+            }
+            let mut effects = handle_prompt_response(app, agent_id, result, http_status, prompt_id);
+            if listen_again && app.active_view.agent_id() == Some(agent_id) {
+                effects.extend(super::live::start(app));
+            }
             app.refresh_status_line_for(agent_id);
             effects
         }

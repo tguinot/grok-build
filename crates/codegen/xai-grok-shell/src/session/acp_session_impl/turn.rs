@@ -3086,6 +3086,12 @@ impl SessionActor {
                 .await
             };
             let (response, latency) = match model_sampler_outcome {
+                Ok(SamplerTurnOutcome::VoiceInterrupted) => {
+                    return Ok(TurnOutcome::Cancelled {
+                        category: Some(crate::session::events::CancellationCategory::MidTurnAbort),
+                        context: None,
+                    });
+                }
                 Ok(SamplerTurnOutcome::Response(r, latency)) => {
                     salvage.response_arrived();
                     (r, latency)

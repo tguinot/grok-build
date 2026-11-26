@@ -123,6 +123,22 @@ impl SessionActor {
             )
             .await;
         }
+        if output.interrupted {
+            if !output.text.is_empty() {
+                // Only the text confirmed by the service's truncation acknowledgement.
+                let item =
+                    ConversationItem::assistant_with_model(output.text.clone(), turn.model.clone());
+                self.record_assistant_response(item, false).await;
+                self.send_update(
+                    acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(
+                        acp::ContentBlock::Text(acp::TextContent::new(output.text)),
+                    )),
+                    None,
+                )
+                .await;
+            }
+            return Ok(SamplerTurnOutcome::VoiceInterrupted);
+        }
         let stop = if output.calls.is_empty() {
             StopReason::Stop
         } else {

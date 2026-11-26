@@ -1681,3 +1681,69 @@ async fn live_voice_turn_routes_tool_calls_through_pre_tool_hook() {
         assert!(history.iter().any(|item| matches!(item, ConversationItem::User(u) if u.live_audio_id.as_deref() == Some("live-test")) && item.text_content().contains("update my list")));
     }).await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_voice_interruption_preserves_the_heard_prefix_and_discards_tool_calls() {
+    use crate::extensions::live_voice::{SAMPLE_METHOD, VoiceTurn};
+    use xai_acp_lib::AcpClientMessage;
+
+    tokio::task::LocalSet::new().run_until(async {
+        let (actor, mut gateway, persistence) = test_actor().await;
+        drain_persistence(persistence);
+        *actor.agent.borrow_mut() = test_grok_build_agent_with_todo().await;
+        install_client_hook(
+            &actor,
+            xai_grok_hooks::event::HookEventName::PreToolUse,
+            &["voice-test"],
+        );
+        let (finished, mut stop) = tokio::sync::oneshot::channel();
+        let peer = tokio::task::spawn_local(async move {
+            let mut samples = 0;
+            loop {
+                let msg = tokio::select! {
+                    _ = &mut stop => break,
+                    Some(msg) = gateway.recv() => msg,
+                };
+                match msg {
+                    AcpClientMessage::ExtMethod(args) => {
+                        let body = match args.request.method.as_ref() {
+                            SAMPLE_METHOD => {
+                                samples += 1;
+                                assert_eq!(samples, 1);
+                                serde_json::json!({
+                                    "interrupted": true,
+                                    "text": "I found",
+                                    "calls": [{"name": "todo_write", "call_id": "discarded", "arguments": "{}"}]
+                                })
+                            }
+                            "x.ai/hooks/run" => panic!("interrupted tool reached approval"),
+                            _ => serde_json::json!({}),
+                        };
+                        let raw = serde_json::value::to_raw_value(&body).unwrap();
+                        let _ = args.response_tx.send(Ok(acp::ExtResponse::new(raw.into())));
+                    }
+                    AcpClientMessage::SessionNotification(args) => {
+                        let _ = args.response_tx.send(Ok(()));
+                    }
+                    _ => {}
+                }
+            }
+            samples
+        });
+        let actor = Arc::new(actor);
+        let turn = VoiceTurn {
+            id: "interrupted".into(),
+            model: "grok-voice-latest".into(),
+        };
+        let prompt = actor.handle_prompt("barge-in", vec![turn.prompt()], PromptMode::Agent,
+            None, None, None, None, false, false, None, None, None);
+        let response = tokio::time::timeout(std::time::Duration::from_secs(15), Box::pin(prompt))
+            .await.unwrap().unwrap();
+        assert_eq!(response.stop_reason, acp::StopReason::Cancelled);
+        finished.send(()).unwrap();
+        assert_eq!(peer.await.unwrap(), 1);
+        let history = actor.chat_state_handle.get_conversation().await;
+        assert!(history.iter().any(|item| matches!(item, ConversationItem::Assistant(a)
+            if a.content.as_ref() == "I found" && a.tool_calls.is_empty())));
+    }).await;
+}

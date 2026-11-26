@@ -9,7 +9,7 @@ use tokio::sync::{Mutex, oneshot};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 use xai_grok_shell::extensions::live_voice::{SampleRequest, VoiceTurn};
-use xai_grok_voice::realtime::{CapturePhase, LOG_TARGET};
+use xai_grok_voice::realtime::{CapturePhase, LOG_TARGET, PendingRecording};
 use xai_grok_voice::{SharedVoiceAuth, VoiceConfig, realtime::LiveSession};
 
 pub struct LiveTurn {
@@ -30,6 +30,7 @@ impl Drop for LiveTurn {
 }
 
 pub struct Recording {
+    pending: Option<PendingRecording>,
     pub(crate) id: String,
     config: VoiceConfig,
     auth: SharedVoiceAuth,
@@ -47,11 +48,22 @@ impl std::fmt::Debug for Recording {
 }
 
 impl LiveTurn {
-    pub fn new(
+    pub(crate) fn next_recording(&self, reason: acp::StopReason) -> Option<PendingRecording> {
+        let mut socket = self.socket.try_lock().ok()?;
+        let session = socket.as_mut()?;
+        match reason {
+            acp::StopReason::Cancelled => session.take_interruption(),
+            acp::StopReason::EndTurn => session.continue_listening(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn new(
         agent: AgentId,
         session: acp::SessionId,
         config: VoiceConfig,
         auth: SharedVoiceAuth,
+        pending: Option<PendingRecording>,
     ) -> (Self, Recording) {
         let (finish_tx, finish) = oneshot::channel();
         let turn = VoiceTurn {
@@ -61,6 +73,7 @@ impl LiveTurn {
         let cancel = CancellationToken::new();
         let socket = Arc::new(Mutex::new(None));
         let recording = Recording {
+            pending,
             id: turn.id.clone(),
             config,
             auth,
@@ -85,21 +98,28 @@ impl LiveTurn {
 }
 
 impl Recording {
-    pub async fn run(self, progress: impl FnMut(CapturePhase)) -> TaskResult {
+    pub async fn run(self, mut progress: impl FnMut(CapturePhase)) -> TaskResult {
         let span = tracing::info_span!(target: LOG_TARGET, "record", turn = %self.id);
-        let result = tokio::select! {
+        let result: Result<(), String> = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => {
                 tracing::info!(target: LOG_TARGET, turn = %self.id, "capture cancelled");
                 Err("recording cancelled".into())
             },
-            result = LiveSession::record(self.config, self.auth, self.finish, progress).instrument(span) => match result {
+            result = async {
+                if let Some(pending) = self.pending {
+                    progress(CapturePhase::Listening);
+                    pending.finish(self.finish).await
+                } else {
+                    LiveSession::record(self.config, self.auth, self.finish, progress).await
+                }
+            }.instrument(span) => match result {
                 Ok(session) => { *self.socket.lock().await = Some(session); Ok(()) }
                 Err(err) => Err(format!("{err:#}")),
             }
         };
-        if result.is_err() {
-            tracing::warn!(target: LOG_TARGET, turn = %self.id, "capture did not produce a prompt; see the session for the error");
+        if let Err(error) = &result {
+            tracing::warn!(target: LOG_TARGET, turn = %self.id, reason = diagnostic_error(error), "capture did not produce a prompt");
         }
         TaskResult::LiveRecorded {
             id: self.id,
@@ -144,12 +164,20 @@ pub(crate) fn sample(mut ext: xai_acp_lib::AcpArgs<acp::ExtRequest>, app: &AppVi
                 Ok(acp::ExtResponse::new(serde_json::value::to_raw_value(&output)?.into()))
             } => result,
         };
-        if result.is_err() {
-            tracing::warn!(target: LOG_TARGET, "sample failed; returning error to shell");
+        if let Err(error) = &result {
+            tracing::warn!(target: LOG_TARGET, reason = diagnostic_error(&format!("{error:#}")), "sample failed; returning error to shell");
         }
         let _ = ext
             .response_tx
             .send(result.map_err(|e| acp::Error::internal_error().data(format!("{e:#}"))));
     }.instrument(span));
     false
+}
+
+// Server error messages can quote the rejected conversation item. parse_event
+// already logs the API error code, which suffices for the voice trace.
+fn diagnostic_error(error: &str) -> &str {
+    error
+        .split_once("voice API:")
+        .map_or(error, |_| "realtime API error")
 }

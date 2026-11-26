@@ -873,19 +873,11 @@ pub(super) fn dispatch_task_result(result: TaskResult, app: &mut AppView) -> Vec
             http_status,
             prompt_id,
         } => {
-            let voice_finished = app.live_voice.as_ref().is_some_and(|live| {
-                live.agent == agent_id && live.prompt_id.is_some() && live.prompt_id == prompt_id
-            });
-            let listen_again = voice_finished
-                && result
-                    .as_ref()
-                    .is_ok_and(|response| response.stop_reason == acp::StopReason::EndTurn);
-            if voice_finished {
-                app.live_voice = None;
-            }
+            let previous = super::live::take_completed(app, agent_id, prompt_id.as_deref());
+            let reason = result.as_ref().ok().map(|reply| reply.stop_reason);
             let mut effects = handle_prompt_response(app, agent_id, result, http_status, prompt_id);
-            if listen_again && app.active_view.agent_id() == Some(agent_id) {
-                effects.extend(super::live::start(app));
+            if let (Some(live), Some(reason)) = (previous, reason) {
+                effects.extend(super::live::resume(app, live, reason));
             }
             app.refresh_status_line_for(agent_id);
             effects

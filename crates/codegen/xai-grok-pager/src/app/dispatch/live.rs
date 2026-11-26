@@ -1,5 +1,9 @@
+use agent_client_protocol::StopReason;
+use xai_grok_voice::realtime::PendingRecording;
+
 use super::queue::dispatch_drain_queue;
 use crate::app::actions::Effect;
+use crate::app::agent::AgentId;
 use crate::app::app_view::AppView;
 use crate::voice::live::LiveTurn;
 
@@ -32,6 +36,45 @@ pub(super) fn finish_recording(app: &mut AppView) -> Vec<Effect> {
 }
 
 pub(super) fn start(app: &mut AppView) -> Vec<Effect> {
+    start_recording(app, None)
+}
+
+/// Remove the matching turn before the prompt handler clears its cancellation state.
+pub(super) fn take_completed(
+    app: &mut AppView,
+    agent_id: AgentId,
+    prompt_id: Option<&str>,
+) -> Option<LiveTurn> {
+    let id = prompt_id?;
+    let live = app
+        .live_voice
+        .take_if(|live| live.agent == agent_id && live.prompt_id.as_deref() == Some(id))?;
+    let agent = app.agents.get(&agent_id)?;
+    if agent.session.state.is_cancelling() || agent.is_rewound_prompt(id) {
+        return None;
+    }
+    Some(live)
+}
+
+pub(super) fn resume(app: &mut AppView, live: LiveTurn, reason: StopReason) -> Vec<Effect> {
+    if app.active_view.agent_id() != Some(live.agent)
+        || app
+            .agents
+            .get(&live.agent)
+            .and_then(|agent| agent.session.session_id.as_ref())
+            != Some(&live.session)
+    {
+        return vec![];
+    }
+    let pending = live.next_recording(reason);
+    match reason {
+        StopReason::EndTurn => start_recording(app, pending),
+        StopReason::Cancelled if pending.is_some() => start_recording(app, pending),
+        _ => vec![],
+    }
+}
+
+fn start_recording(app: &mut AppView, pending: Option<PendingRecording>) -> Vec<Effect> {
     if super::ctx::refuse_withheld(app, xai_grok_config::Capability::Voice)
         || !app.voice_can_start_pipeline()
     {
@@ -62,10 +105,15 @@ pub(super) fn start(app: &mut AppView) -> Vec<Effect> {
         return vec![];
     };
     app.voice_reset();
-    let (turn, recording) = LiveTurn::new(id, session, app.voice_config.clone(), auth);
+    let listening = pending.is_some();
+    let (turn, recording) = LiveTurn::new(id, session, app.voice_config.clone(), auth, pending);
     tracing::info!(target: xai_grok_voice::realtime::LOG_TARGET, turn = %turn.turn.id, "starting live turn");
+    app.show_toast(if listening {
+        "Listening…"
+    } else {
+        "Connecting live voice…"
+    });
     app.live_voice = Some(turn);
-    app.show_toast("Connecting live voice…");
     vec![Effect::RecordLive(recording)]
 }
 

@@ -71,18 +71,29 @@ pub(super) fn forward_pcm(
 ) {
     let mut buf = vec![0u8; READ_CHUNK];
     let mut dropped = 0u64;
+    let mut carry = 0;
     loop {
         if stop.load(Ordering::Acquire) {
             break;
         }
-        match stdout.read(&mut buf) {
+        match stdout.read(&mut buf[carry..]) {
             // EOF: the child closed stdout (killed by teardown or exited).
             Ok(0) => break,
             Ok(n) => {
-                // Never park this thread on the channel: `stop()` joins it
-                // A send that waits on a stalled STT consumer would turn teardown into a hang. Shed load instead.
-                // (`read` itself is unblocked by the kill-on-stop path: killing the child closes stdout, so a waiting `read` returns 0.)
-                match pcm_tx.try_send(buf.get(..n).unwrap_or(&[]).to_vec()) {
+                // A pipe read can split a PCM16 sample. Keep that byte even if a
+                // full channel makes us drop a chunk, so subsequent audio stays aligned.
+                let total = carry + n;
+                carry = total % size_of::<i16>();
+                let whole = total - carry;
+                let chunk = buf[..whole].to_vec();
+                if carry != 0 {
+                    buf[0] = buf[whole];
+                }
+                if chunk.is_empty() {
+                    continue;
+                }
+                // A blocking send here could hang device teardown.
+                match pcm_tx.try_send(chunk) {
                     Ok(()) => {}
                     Err(async_mpsc::error::TrySendError::Full(_)) => dropped += 1,
                     // Consumer is gone: the session ended; stop capturing.
@@ -139,6 +150,22 @@ mod tests {
         );
         assert_eq!(rx.try_recv().expect("first chunk").len(), READ_CHUNK);
         assert!(rx.try_recv().is_err(), "second chunk shed (channel full)");
+    }
+
+    #[test]
+    fn pipe_reads_cannot_split_pcm_samples_across_delivered_chunks() {
+        use std::io::Cursor;
+        let reader = Cursor::new([1])
+            .chain(Cursor::new([2, 3, 4, 5]))
+            .chain(Cursor::new([6, 7])); // Incomplete sample at EOF.
+        let (tx, mut rx) = async_mpsc::channel(4);
+        forward_pcm(reader, tx, Arc::new(AtomicBool::new(false)), "test");
+        let mut pcm = Vec::new();
+        while let Ok(chunk) = rx.try_recv() {
+            assert!(chunk.len().is_multiple_of(2));
+            pcm.extend(chunk);
+        }
+        assert_eq!(pcm, [1, 2, 3, 4, 5, 6]);
     }
 
     #[test]

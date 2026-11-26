@@ -60,6 +60,8 @@ pub(crate) enum SamplerFailureRecovery {
 /// Outcome of a single turn attempt via the sampler-based path.
 /// `CompactAndResubmit` short-circuits the outer turn loop with `continue` (the turn driver re-builds the request from the latest chat state).
 pub(crate) enum SamplerTurnOutcome {
+    /// The user began a new spoken turn during response generation or playout.
+    VoiceInterrupted,
     /// Model responded, with per-call latency stats for `shell.turn.inference_done`.
     Response(
         Box<ConversationResponse>,

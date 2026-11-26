@@ -242,9 +242,11 @@ If Grok stops receiving mouse input, re-enable mouse reporting in the terminal:
 In an agent session, enter `/live` and wait for the microphone indicator.
 Audio streams to the live model as you speak. After about a second of quiet
 the pager ends your turn and the agent requests a reply. With voice shortcuts
-enabled, press F8 to end the turn immediately. Grok speaks its reply and
-listens again when the turn finishes. Approve tool requests in the terminal
-as you would for a typed prompt. The terminal
+enabled, press F8 to end the turn immediately. You can speak over Grok mid-reply.
+The pager uses the speaker audio to remove echo from the microphone during
+playback. When xAI detects your speech, playback stops and your words start
+the next agent turn. Pause or press F8 to submit it.
+Approve tool requests in the terminal as you would for a typed prompt. The terminal
 shows “Voice message” until an input caption arrives. Grok keeps available
 captions, replies, and tool results for later turns. Enable
 `voice.live_input_transcription` to request streaming captions. A caption is
@@ -264,8 +266,11 @@ GROK_LOG_FILE="$PWD/grok-live.log" RUST_LOG='off,grok_live=debug' ./target/relea
 ```
 
 The trace records microphone byte counts and peak levels, the shell handoff,
-audio commit, model response, and playback. A peak of zero
-throughout means the capture device supplied silence. On macOS, check the
+model responses, and playback. During playback it records microphone levels
+before and after echo cancellation and any speech-start event from xAI. For an
+interruption that finishes while connecting, it also records whether xAI
+acknowledges the recorded audio item. A peak of zero throughout means the
+capture device supplied silence. On macOS, check the
 terminal under **System Settings → Privacy & Security → Microphone**. If the
 peak moves but recording continues after you pause, press F8 once to send the
 utterance manually. The voice trace contains counts and event names only for

@@ -197,6 +197,7 @@ pub enum Action {
     /// Toggle capture (`/voice`, Ctrl+Space, Esc while listening, recording-row `[stop]`, and Ctrl+Space on terminals without key releases).
     /// Stops if recording, otherwise starts.
     VoiceToggle,
+    /// Toggle the live speech-to-speech session.
     LiveVoice,
     /// Stop capture unconditionally (Ctrl+Space hold-to-talk key release).
     /// Clears any pending cold-start so a release during pipeline spawn can't leave a hot mic.
@@ -1409,6 +1410,7 @@ pub enum AfterSessionDelete {
 /// The event loop spawns these into a `JoinSet`; completions come back through [`TaskResult`] as `Action::TaskComplete`.
 #[derive(Debug)]
 pub enum Effect {
+    /// Capture a spoken prompt for the current session.
     RecordLive(crate::voice::live::Recording),
     /// Run a `command` status line.
     RunStatusLineCommand(StatusLineRun),
@@ -2386,10 +2388,12 @@ pub enum WorkspaceWriteCompletion {
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum TaskResult {
+    /// Update the recording indicator for the matching live turn.
     LiveCaptureProgress {
         id: String,
         phase: xai_grok_voice::realtime::CapturePhase,
     },
+    /// Submit the captured turn through the prompt queue.
     LiveRecorded {
         id: String,
         result: Result<(), String>,

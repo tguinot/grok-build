@@ -7,9 +7,11 @@ description = "Voice dictation and realtime speech-to-speech for Grok Build CLI"
 
 [dependencies]
 anyhow = { workspace = true }
+base64 = { workspace = true, optional = true }
 futures-util = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sonora = { version = "0.3", default-features = false, optional = true }
 strum = { workspace = true }
 tempfile = { workspace = true, optional = true }
 thiserror = { workspace = true }
@@ -36,15 +38,14 @@ xai-tty-utils = { workspace = true }
 # production builds: macOS/Windows link `cpal`; Linux shells out to a system
 # recorder (see `src/audio/capture_linux.rs`) and links no audio library, so
 # `cpal` -> `alsa-sys` never reaches the fully-static musl release binary.
-# `cpal` is target-gated to non-Linux below, so enabling `audio` on Linux pulls
-# no extra dependency — it only compiles the subprocess backend.
+# Echo cancellation uses the pure Rust Sonora processor on all audio targets.
 default = ["audio"]
 # Alternate default feature set that opts out of audio. CI builds the voice
 # crate WITHOUT `audio` so the pager binary has no mic capture in the test
 # sandbox (it has no audio device), which is what the pager's local PTY e2e
 # test needs.
 default-bazel = []
-audio = ["dep:cpal", "dep:tempfile"]
+audio = ["dep:base64", "dep:cpal", "dep:sonora", "dep:tempfile"]
 
 # cpal is only used by the non-Linux capture backend. Gating it to non-Linux
 # keeps `alsa-sys` (a NEEDED `libasound.so.2`) out of the static musl build; on

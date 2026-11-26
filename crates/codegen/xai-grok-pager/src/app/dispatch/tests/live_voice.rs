@@ -11,6 +11,7 @@ fn listening_app() -> (AppView, String) {
         session,
         app.voice_config.clone(),
         StaticVoiceAuth::shared("test").unwrap(),
+        None,
     );
     let recording_id = live.turn.id.clone();
     app.live_voice = Some(live);
@@ -95,4 +96,38 @@ fn live_voice_caption_updates_the_original_row() {
             .count(),
         1
     );
+}
+
+#[test]
+fn explicit_cancellation_without_new_speech_does_not_restart_live() {
+    let (mut app, _) = listening_app();
+    app.voice_mode_enabled = true;
+    app.voice_auth = Some(StaticVoiceAuth::shared("test").unwrap());
+    let turn = app.live_voice.take().unwrap();
+    let effects = live::resume(&mut app, turn, acp::StopReason::Cancelled);
+    assert!(effects.is_empty());
+    assert!(app.live_voice.is_none());
+}
+
+#[test]
+fn an_explicit_cancel_wins_over_a_simultaneous_spoken_interruption() {
+    for rewind in [false, true] {
+        let (mut app, id) = listening_app();
+        live::recorded(&mut app, id, Ok(()));
+        let agent_id = AgentId(0);
+        let prompt = app.live_voice.as_ref().unwrap().prompt_id.clone().unwrap();
+        app.cancel_rewind_enabled = rewind;
+        let effects = super::super::turn::do_cancel_turn(
+            &mut app,
+            true,
+            crate::app::cancel_latency::CancelOrigin::UserGesture,
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::CancelTurn { .. }))
+        );
+        assert!(live::take_completed(&mut app, agent_id, Some(&prompt)).is_none());
+        assert!(app.live_voice.is_none());
+    }
 }

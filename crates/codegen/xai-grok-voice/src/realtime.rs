@@ -17,7 +17,7 @@ pub struct SampleInput {
     pub instructions: String,
     pub tools: Vec<Value>,
     pub history: Vec<Value>,
-    /// History preceding the spoken prompt, to insert before its audio item.
+    /// Insertion index of the spoken prompt in the shell-provided history.
     pub audio_at: Option<usize>,
 }
 
@@ -26,6 +26,9 @@ pub struct SampleOutput {
     /// Optional caption for history. Response generation never waits for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_transcript: Option<String>,
+    /// On interruption, text contains only the confirmed, audible prefix.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interrupted: bool,
     pub text: String,
     pub calls: Vec<FunctionCall>,
     pub usage: Option<Usage>,
@@ -61,13 +64,31 @@ pub fn function_call(id: &str, name: &str, arguments: &str) -> Value {
 #[cfg(feature = "audio")]
 mod duplex;
 #[cfg(feature = "audio")]
-pub use duplex::LiveSession;
+pub use duplex::{LiveSession, PendingRecording};
+
+#[cfg(not(feature = "audio"))]
+pub struct PendingRecording;
+#[cfg(not(feature = "audio"))]
+impl PendingRecording {
+    pub async fn finish(
+        self,
+        _: tokio::sync::oneshot::Receiver<()>,
+    ) -> anyhow::Result<LiveSession> {
+        anyhow::bail!("audio support is unavailable in this build")
+    }
+}
 
 // The pager also builds without audio on CI.
 #[cfg(not(feature = "audio"))]
 pub struct LiveSession;
 #[cfg(not(feature = "audio"))]
 impl LiveSession {
+    pub fn take_interruption(&mut self) -> Option<PendingRecording> {
+        None
+    }
+    pub fn continue_listening(&mut self) -> Option<PendingRecording> {
+        None
+    }
     pub async fn record(
         _: crate::VoiceConfig,
         _: crate::SharedVoiceAuth,
